@@ -94,6 +94,10 @@ public final class CommandsSuplier implements Supplier<List<ObdCommand>> {
 					.filter(p-> !isBatchEnabledForPid(p))
 					.filter(distinctByKey(c -> c.getPid().getPid()))
 					.forEach(c-> { 
+						if (c.getPid().isReadMemoryByAddress()) {
+							result.add(c);
+							return;
+						}
 						result.addAll(BatchCodec.builder()
 								.init(init)
 								.adjustments(adjustements)
@@ -104,7 +108,7 @@ public final class CommandsSuplier implements Supplier<List<ObdCommand>> {
 			
 		} else {
    		    result.addAll(commands.stream().map(command -> { 
-				if (command.getPid().isMultiSegmentAnswer()) {
+				if (command.getPid().isMultiSegmentAnswer() && !command.getPid().isReadMemoryByAddress()) {
 					return BatchCodec.builder()
 							.init(init)
 							.adjustments(adjustements)
@@ -128,7 +132,8 @@ public final class CommandsSuplier implements Supplier<List<ObdCommand>> {
 	}
 
 	private boolean isBatchEnabledForPid(ObdCommand p) {
-		return p.getPid().getOverrides().isBatchEnabled();
+		// one address per 0x23 request: never batched
+		return p.getPid().getOverrides().isBatchEnabled() && !p.getPid().isReadMemoryByAddress();
 	}
 
 	private <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {

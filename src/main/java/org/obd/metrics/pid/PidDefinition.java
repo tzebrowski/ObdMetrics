@@ -128,6 +128,7 @@ public final class PidDefinition implements Comparable<PidDefinition> {
 	}
 	
 	protected static final int SUCCCESS_CODE = 40;
+	private static final String READ_MEMORY_BY_ADDRESS_MODE = "23";
 	
 	@Getter
 	@NonNull
@@ -300,6 +301,18 @@ public final class PidDefinition implements Comparable<PidDefinition> {
 	public boolean isMultiSegmentAnswer() {
 		return length > 3;
 	}
+
+	/**
+	 * UDS ReadMemoryByAddress (service 0x23). The PID holds the
+	 * addressAndLengthFormatIdentifier, the address and the size as hex, e.g.
+	 * "140010203001". The positive answer (0x63) carries the data only, it
+	 * doesn't echo the address. Such a PID is always sent on its own, never
+	 * batched. Only single-frame answers are decoded: up to 6 data bytes on CAN.
+	 */
+	@JsonIgnore
+	public boolean isReadMemoryByAddress() {
+		return READ_MEMORY_BY_ADDRESS_MODE.equals(mode);
+	}
 	
 	@JsonIgnore
 	public byte[] getSuccessCodeBytes() {
@@ -312,7 +325,10 @@ public final class PidDefinition implements Comparable<PidDefinition> {
 
 	public String getSuccessCode() {
 		if (successCode == null) {
-			if (CommandType.OBD.equals(getCommandType())) {
+			if (CommandType.OBD.equals(getCommandType()) && isReadMemoryByAddress()) {
+				// 0x23 answers 0x63 + data, without the address
+				successCode = getPredictedSuccessCode();
+			} else if (CommandType.OBD.equals(getCommandType())) {
 				// success code = 0x40 + mode + pid
 				successCode = (String.valueOf(SUCCCESS_CODE + Integer.valueOf(getMode())) + getPid())
 						.toUpperCase();
