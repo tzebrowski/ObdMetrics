@@ -249,9 +249,13 @@ final class DiagnosticTroubleCodeHandler extends ReplyObserver<ObdMetric> implem
 			Thread.sleep(50);
 		}
 
-		final Set<DiagnosticTroubleCode> dtcValue = new HashSet<>(dtcAccumulator);
-		dtcAccumulator.clear();
-		return dtcValue;
+		// Under the lock accumulate() holds: one reply's codes are added in a loop, so a long list copied while it was
+		// being added came out partial, and clear() then dropped the rest.
+		synchronized (dtcAccumulator) {
+			final Set<DiagnosticTroubleCode> dtcValue = new HashSet<>(dtcAccumulator);
+			dtcAccumulator.clear();
+			return dtcValue;
+		}
 	}
 
 	// Every targeted module's status, in scan order; a module without a read reply is NO_RESPONSE. Empty for a
