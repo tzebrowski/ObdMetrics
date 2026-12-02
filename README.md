@@ -113,6 +113,14 @@ Configuration might looks like the one below example.
 			"units": "mbar",
 			"formula": "(A*256+B)"
 		},
+		{
+			"id": "7002",
+			"mode": "23",
+			"pid": "140010203001",
+			"length": 1,
+			"description": "Value read from ECU memory",
+			"formula": "A"
+		},
 	],
 	
 	"routine": [
@@ -128,6 +136,11 @@ Configuration might looks like the one below example.
 	],	
 }
 ```
+
+`livedata` PIDs in mode `23` use UDS ReadMemoryByAddress: `pid` is the addressAndLengthFormatIdentifier, the address and
+the size as hex (`140010203001` sends `23 14 00102030 01`), and `length` is the size. The ECU answers `63` and the data
+only, so the formula reads `A`, `B`, … from the first data byte. Such a PID is always sent on its own (never batched),
+and only single-frame answers are decoded: up to 6 data bytes on CAN.
 
 
 

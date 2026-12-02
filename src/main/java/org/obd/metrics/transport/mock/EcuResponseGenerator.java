@@ -75,7 +75,10 @@ public final class EcuResponseGenerator {
 
         for (int i = 1; i < tokens.length; i++) {
             String pid = tokens[i];
-            logicalPayload.append(pid);
+            if (!"23".equals(mode)) {
+                // 0x23 (ReadMemoryByAddress) answers don't echo the address
+                logicalPayload.append(pid);
+            }
             logicalPayload.append(generateHexForPid(mode, pid)); 
         }
 
