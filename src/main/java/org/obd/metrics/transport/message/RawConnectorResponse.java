@@ -149,7 +149,7 @@ final class RawConnectorResponse implements ConnectorResponse {
 
 	void update(byte[] in, int from, int to) {
 		reset();
-		System.arraycopy(in, from, bytes, 0, to);
+		System.arraycopy(in, from, bytes, 0, to - from);
 		remaining = to - from;
 	}
 

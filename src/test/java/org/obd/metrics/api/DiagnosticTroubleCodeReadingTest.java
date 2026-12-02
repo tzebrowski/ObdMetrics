@@ -52,6 +52,7 @@ import org.obd.metrics.command.dtc.DtcModuleStatus;
 import org.obd.metrics.command.dtc.DtcProgress;
 import org.obd.metrics.command.group.DefaultCommandGroup;
 import org.obd.metrics.pid.Urls;
+import org.obd.metrics.transport.BufferSize;
 import org.obd.metrics.test.DataCollector;
 import org.obd.metrics.test.MockAdapterConnection;
 import org.obd.metrics.test.SimpleLifecycle;
@@ -1016,6 +1017,61 @@ public class DiagnosticTroubleCodeReadingTest {
 		Assertions.assertThat(lifecycle.completed).isTrue();
 		Assertions.assertThat(lifecycle.vin).isNull();
 		Assertions.assertThat(connection.recordedQueries()).doesNotContain("22F190", "0902");
+	}
+
+	/**
+	 * A module with many stored DTCs answers 19 02 with a long multi-frame message. 160 DTCs is about 1,470
+	 * characters as the adapter prints them: more than the old 384-character receive buffer held.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "20", "100", "160" })
+	public void scheduleDtcReadWithLongAnswer(int dtcCount) throws IOException, InterruptedException {
+		final String reply = multiFrameDtcReply(dtcCount);
+		if (dtcCount == 160) {
+			Assertions.assertThat(reply.length()).isGreaterThan(4 * 96).isLessThan(BufferSize.DEFAULT);
+		}
+
+		final SimpleLifecycle lifecycle = new SimpleLifecycle();
+		final DataCollector collector = new DataCollector();
+		final Workflow workflow = getWorkflow(lifecycle, collector, "en", "giulia_2.0_gme.json", "dtc_read.json");
+
+		final MockAdapterConnection connection = createBaseConnection()
+				.requestResponse("19020D", reply)
+				.build();
+
+		workflow.start(connection, Query.builder().pid(6L).build(), createDefaultInit(),
+				createAdjustments(false, false, false));
+		WorkflowMonitor.waitUntilRunning(workflow);
+		final long deadline = System.currentTimeMillis() + 10000;
+		while (!workflow.isRunning() && System.currentTimeMillis() < deadline) {
+			Thread.sleep(20);
+		}
+		workflow.scheduleDTCAction(Sets.newHashSet(DtcAction.READ));
+		// The mock adapter pauses on every character, so a long answer takes a while to arrive.
+		WorkflowFinalizer.finalizeAfter(workflow, 15000,
+				() -> lifecycle.getReceivedDtc() != null && lifecycle.getReceivedDtc().size() >= dtcCount);
+
+		final List<DiagnosticTroubleCode> expected = new ArrayList<>();
+		for (int i = 0; i < dtcCount; i++) {
+			expected.add(createDtc(String.format("P%04X", 0x0A00 + i), "00", DtcDictionary.UNKNOWN_DTC));
+		}
+		Assertions.assertThat(lifecycle.getReceivedDtc()).containsExactlyInAnyOrderElementsOf(expected);
+	}
+
+	/** 59 02 CF and one record per DTC (P0A00 + i, failure type 00, status 08), framed as an ELM327 prints it. */
+	private static String multiFrameDtcReply(int dtcCount) {
+		final StringBuilder payload = new StringBuilder("5902CF");
+		for (int i = 0; i < dtcCount; i++) {
+			payload.append(String.format("%04X0008", 0x0A00 + i));
+		}
+		final StringBuilder reply = new StringBuilder(String.format("%03X", payload.length() / 2));
+		int frame = 0;
+		for (int pos = 0; pos < payload.length(); frame++) {
+			final int end = Math.min(payload.length(), pos + (frame == 0 ? 12 : 14));
+			reply.append(Integer.toHexString(frame % 16).toUpperCase()).append(':').append(payload, pos, end);
+			pos = end;
+		}
+		return reply.toString();
 	}
 
 	private MockAdapterConnection.MockAdapterConnectionBuilder createBaseConnection() {
