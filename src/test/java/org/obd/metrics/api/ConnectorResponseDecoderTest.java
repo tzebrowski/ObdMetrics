@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.assertj.core.api.Assertions;
@@ -77,6 +78,30 @@ public class ConnectorResponseDecoderTest {
 
 		Assertions.assertThat(received).hasSize(1);
 		Assertions.assertThat(((ObdMetric) received.get(0)).getValue()).isInstanceOf(ReadinessStatus.class);
+	}
+
+	// After the reconnect retries ran out, onError stopped the command loop and the producer, but the decoder waited
+	// for a reply that would never come: the workflow task never finished and onStopped was never raised.
+	@Test
+	public void decoderFinishesOnErrorWithNoReplyQueued() throws Exception {
+		final PidDefinitionRegistry registry = PIDsRegistryFactory.get("mode01.json");
+		final ConnectorResponseBuffer buffer = ConnectorResponseBuffer.instance();
+		buffer.clear();
+		final ConnectorResponseDecoder decoder = new ConnectorResponseDecoder(buffer, Adjustments.DEFAULT, registry,
+				CodecRegistry.builder().adjustments(Adjustments.DEFAULT)
+						.formulaEvaluatorConfig(FormulaEvaluatorConfig.builder().build()).build(),
+				EventsPublishlisher.builder().build());
+
+		final ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			final Future<Void> result = executor.submit(decoder);
+			Thread.sleep(100);
+			decoder.onError("Failed to reconnect.", null);
+			result.get(2, TimeUnit.SECONDS);
+		} finally {
+			executor.shutdownNow();
+			executor.awaitTermination(1, TimeUnit.SECONDS);
+		}
 	}
 
 	private static ConnectorResponseWrapper wrap(ObdCommand command, String message) {
