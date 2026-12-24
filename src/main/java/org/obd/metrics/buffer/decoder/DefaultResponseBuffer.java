@@ -17,11 +17,14 @@
 package org.obd.metrics.buffer.decoder;
 
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.TimeUnit;
 
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 final class DefaultConnectorResponseBuffer implements ConnectorResponseBuffer {
+	private static final long POLL_TIMEOUT_MS = 100;
+
 	private volatile LinkedBlockingDeque<ConnectorResponseWrapper> deque = new LinkedBlockingDeque<>();
 
 	@Override
@@ -43,6 +46,8 @@ final class DefaultConnectorResponseBuffer implements ConnectorResponseBuffer {
 
 	@Override
 	public ConnectorResponseWrapper get() throws InterruptedException {
-		return deque.takeFirst();
+		// Waits a bounded time, so a decoder stopped by onError (no reply will ever come) sees its stop flag
+		// and finishes. A blocking take kept the workflow task from ending, and onStopped was never raised.
+		return deque.pollFirst(POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS);
 	}
 }
